@@ -1609,6 +1609,21 @@ def cmd_destroy(args: argparse.Namespace) -> None:
     if not cluster_name:
         _die("cluster_name is required for destroy")
 
+    # The delete API confirms by the cluster's real name. A linked existing cluster can
+    # be named without the <user>- prefix the config name carries, so send the live name,
+    # but only when it is the config name or the config name minus that prefix: a stale
+    # id pointing at someone else's cluster must still be refused.
+    cluster_data = api.get_cluster(account_id, cluster_id, enriched=False).get("data") or {}
+    live_name = _cluster_name_value(cluster_data.get("cluster") or cluster_data)
+    if live_name and live_name != cluster_name:
+        if not cluster_name.endswith(f"-{live_name}"):
+            _die(
+                f"Cluster id {cluster_id} is named '{live_name}' in Scylla Cloud, not "
+                f"'{cluster_name}'. Refusing to destroy it; check existing_cluster_id."
+            )
+        print(f"Using Scylla Cloud name '{live_name}' for id {cluster_id} (config name '{cluster_name}').")
+        cluster_name = live_name
+
     if args.dry_run:
         print(f"Dry-run: would delete cluster id={cluster_id}, name={cluster_name}")
         return
